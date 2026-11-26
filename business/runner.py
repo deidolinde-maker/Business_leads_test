@@ -274,6 +274,10 @@ def _run_standard_case(browser, case: dict, data: dict, output: Path, budget: fl
 
 def run_case(browser, case: dict, data: dict, output: Path, budget: float = 75) -> dict:
     """Run a business case, dispatching provider-specific A/B flows."""
+    if case.get("flow_adapter") == "beeline_internet_ab":
+        from business.beeline_internet import run_beeline_internet_case
+
+        return run_beeline_internet_case(browser, case, data, output, budget, _run_standard_case)
     if case.get("flow_adapter") == "partner_link":
         from business.partner_link import run_partner_link_case
 

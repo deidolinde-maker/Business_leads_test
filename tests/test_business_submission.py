@@ -29,11 +29,16 @@ def test_business_submission(business_case, request):
     browser = request.getfixturevalue("browser")
     output = Path(request.config.getoption("--artifact-dir")) / case["case_id"]
     try:
-        run_case(browser, case, data, output)
+        result = run_case(browser, case, data, output)
+        if result.get("status") == "skipped":
+            pytest.skip(result.get("reason", "case skipped by runtime scope"))
     finally:
         report = output / "result.json"
         if report.exists():
             allure.attach.file(str(report), name="business-result", attachment_type=allure.attachment_type.JSON)
+        version_check = output / "version-check.json"
+        if version_check.exists():
+            allure.attach.file(str(version_check), name="site-version-check", attachment_type=allure.attachment_type.JSON)
         lookup = output / "submission_lookup.json"
         if lookup.exists():
             allure.attach.file(str(lookup), name="submission-lookup",

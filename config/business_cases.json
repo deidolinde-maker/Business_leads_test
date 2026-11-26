@@ -84,6 +84,7 @@
       "target_city": "Самара",
       "target_city_ui_id": "36401",
       "flow_kind": "business_option",
+      "flow_adapter": "beeline_internet_ab",
       "source_page_url": "https://beeline-internet.online/",
       "entry_url": "https://beeline-internet.online/",
       "status": "active",
