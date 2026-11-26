@@ -49,6 +49,17 @@ def validate_case(case: dict) -> None:
         if not case.get("reason"):
             raise ConfigurationError(f"{ident}: non-active case needs a reason")
         return
+    if case.get("flow_adapter") == "partner_link":
+        if not case.get("provider") or not case.get("entry_url"):
+            raise ConfigurationError(f"{ident}: partner_link needs provider/entry_url")
+        if not valid_url(case["entry_url"]):
+            raise ConfigurationError(f"{ident}: invalid partner entry_url")
+        partner = case.get("partner_link") or {}
+        if not partner.get("selector"):
+            raise ConfigurationError(f"{ident}: partner_link.selector required")
+        if not case.get("confirmation", {}).get("value"):
+            raise ConfigurationError(f"{ident}: partner_link confirmation required")
+        return
     for key in ("provider", "entry_url", "form", "region", "confirmation", "verification"):
         if not case.get(key):
             raise ConfigurationError(f"{ident}: missing {key}")

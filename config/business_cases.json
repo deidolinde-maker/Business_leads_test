@@ -5960,6 +5960,54 @@
         "kind": "url_contains",
         "value": "/tilda/form1/submitted"
       }
+    },
+    {
+      "case_id": "mts-business_partner-gpon-20261126",
+      "provider": "mts",
+      "environment": "prod",
+      "target_city": "Самара",
+      "target_city_ui_id": "36401",
+      "flow_kind": "business_page",
+      "flow_adapter": "partner_link",
+      "source_page_url": "https://mts-home-gpon.ru/business",
+      "entry_url": "https://mts-home-gpon.ru/business",
+      "status": "active",
+      "partner_link": {"selector": "a[data-business-referral-connect]"},
+      "confirmation": {"kind": "url_contains", "value": "business.mts.ru/internet-v-ofis-corp"},
+      "source_refs": ["user-confirmed partner-link scope 2026-11-26"],
+      "verification": "Read-only production DOM check confirmed partner redirect; no lead submitted."
+    },
+    {
+      "case_id": "mts-business_partner-online-20261126",
+      "provider": "mts",
+      "environment": "prod",
+      "target_city": "Самара",
+      "target_city_ui_id": "36401",
+      "flow_kind": "business_page",
+      "flow_adapter": "partner_link",
+      "source_page_url": "https://mts-home.online/business",
+      "entry_url": "https://mts-home.online/business",
+      "status": "active",
+      "partner_link": {"selector": "a[data-business-referral-connect]"},
+      "confirmation": {"kind": "url_contains", "value": "business.mts.ru/internet-v-ofis-corp"},
+      "source_refs": ["user-confirmed partner-link scope 2026-11-26"],
+      "verification": "Read-only production DOM check confirmed partner redirect; no lead submitted."
+    },
+    {
+      "case_id": "mts-business_partner-samara-20261126",
+      "provider": "mts",
+      "environment": "prod",
+      "target_city": "Самара",
+      "target_city_ui_id": "36401",
+      "flow_kind": "business_page",
+      "flow_adapter": "partner_link",
+      "source_page_url": "https://samara.mts-home.online/business",
+      "entry_url": "https://samara.mts-home.online/business",
+      "status": "active",
+      "partner_link": {"selector": "a[data-business-referral-connect]"},
+      "confirmation": {"kind": "url_contains", "value": "business.mts.ru/internet-v-ofis-corp"},
+      "source_refs": ["user-confirmed partner-link scope 2026-11-26"],
+      "verification": "Read-only production DOM check confirmed partner redirect; no lead submitted."
     }
   ]
 }
