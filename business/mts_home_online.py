@@ -33,6 +33,17 @@ def _with_debug_query(url: str) -> str:
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), parsed.fragment))
 
 
+def _goto_with_retry(page, url: str, timeout_ms: int = 15_000):
+    """Retry transient 5xx responses before reporting navigation failure."""
+    response = None
+    for _ in range(2):
+        response = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+        if not response or response.status < 500:
+            return response
+        page.wait_for_timeout(500)
+    return response
+
+
 def _visible(root, selector):
     candidates = root.locator(selector)
     for index in range(candidates.count()):
@@ -47,7 +58,11 @@ def _visible(root, selector):
 
 def _visible_site_variant(page, case):
     """Infer the rendered MTS Online branch when the A/B marker is absent."""
-    new_form = _visible(page, "form[data-address-form][data-form-type='connection_address']")
+    new_form = _visible(
+        page,
+        "form[data-address-form][data-form-type='connection_address'], "
+        "form.AdressForm, form.AdressCheckForm, form.AddressModalForm",
+    )
     if new_form is not None:
         return NEW_VERSION
     legacy_selectors = (
@@ -138,7 +153,10 @@ def _dismiss_cookie(page):
 
 def _find_active_form(page, timeout_ms: int = 15_000):
     end = time.monotonic() + timeout_ms / 1000
-    selector = "form[data-address-form][data-form-type='connection_address']"
+    selector = (
+        "form[data-address-form][data-form-type='connection_address'], "
+        "form.AdressForm, form.AdressCheckForm, form.AddressModalForm"
+    )
     while time.monotonic() < end:
         forms = page.locator(selector)
         for index in range(forms.count() - 1, -1, -1):
@@ -158,7 +176,11 @@ def _find_active_form(page, timeout_ms: int = 15_000):
 
 
 def _open_business_form(page):
-    form = _visible(page, "form[data-address-form][data-form-type='connection_address']")
+    form = _visible(
+        page,
+        "form[data-address-form][data-form-type='connection_address'], "
+        "form.AdressForm, form.AdressCheckForm, form.AddressModalForm",
+    )
     if form is not None:
         return _find_active_form(page)
     trigger = _visible(page, "button")
@@ -283,9 +305,13 @@ def _run_new(browser, case, data, output: Path, budget: float, context, page):
     payload = {}
     try:
         url = _with_debug_query(case["entry_url"])
-        response = page.goto(url, wait_until="domcontentloaded", timeout=max(1_000, int((deadline - time.monotonic()) * 1000)))
+        response = _goto_with_retry(
+            page,
+            url,
+            timeout_ms=max(1_000, int((deadline - time.monotonic()) * 1000)),
+        )
         if response and response.status >= 400:
-            raise BusinessCheckError("navigation_failed")
+            raise BusinessCheckError(f"navigation_failed_http_{response.status}")
         _dismiss_cookie(page)
         form = _open_business_form(page)
         business = form.locator("[data-segment='business']").first
@@ -411,9 +437,9 @@ def run_mts_home_online_case(browser, case, data, output: Path, budget: float, s
         # Everyday_test determines the MTS Online A/B branch on the root URL
         # with the diagnostic query, then reuses that decision for /business.
         root = f"{urlsplit(case['entry_url']).scheme}://{HOST}/"
-        response = page.goto(_with_debug_query(root), wait_until="domcontentloaded", timeout=15_000)
+        response = _goto_with_retry(page, _with_debug_query(root), timeout_ms=15_000)
         if response and response.status >= 400:
-            raise BusinessCheckError("navigation_failed")
+            raise BusinessCheckError(f"navigation_failed_http_{response.status}")
         version = _site_version_from_console(page, holder, case)
         if version is None:
             raise BusinessCheckError("mts_home_online_variant_not_detected")

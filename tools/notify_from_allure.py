@@ -98,6 +98,12 @@ def extract_site_label(data: dict) -> str:
             if parsed:
                 return parsed
 
+    for param in data.get("parameters") or []:
+        if (param.get("name") or "").strip() in {"entry_url", "source_page_url"}:
+            parsed = normalize_site_label(str(param.get("value") or ""))
+            if parsed and parsed != "unknown-site":
+                return parsed
+
     parsed_from_name = parse_site_from_test_name(str(data.get("name") or ""))
     if parsed_from_name:
         return parsed_from_name

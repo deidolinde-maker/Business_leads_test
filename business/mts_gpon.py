@@ -73,12 +73,23 @@ def _visible_variant(page, case: dict):
     form is the safer fallback: the new form has ``home-primary`` placement,
     while the legacy form is identified by the configured CF7 unit tag.
     """
-    new_form = _first_visible(page.locator('[data-form-placement="home-primary"]'))
-    if new_form is not None:
-        return True
-    legacy_selector = case.get("form", {}).get("selector")
-    if legacy_selector and _first_visible(page.locator(legacy_selector)) is not None:
-        return False
+    for selector in (
+        '[data-form-placement="home-primary"]',
+        'form[data-address-form]',
+        'form:has([data-business-street-input])',
+    ):
+        if _first_visible(page.locator(selector)) is not None:
+            return True
+    selectors = [case.get("form", {}).get("selector")]
+    selectors.extend((
+        'form.wpcf7-form:has(.checkaddress_address_street)',
+        'form:has(select[name="Place"])',
+        'form:has(input[name="Place"])',
+        '.checkaddress form.wpcf7-form',
+    ))
+    for selector in selectors:
+        if selector and _first_visible(page.locator(selector)) is not None:
+            return False
     return None
 
 

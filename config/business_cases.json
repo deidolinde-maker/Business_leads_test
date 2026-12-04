@@ -2672,6 +2672,7 @@
       "target_city": "Самара",
       "target_city_ui_id": "36401",
       "flow_kind": "business_option",
+      "flow_adapter": "mts_home_online_ab",
       "source_page_url": "https://mts-home-online.ru/",
       "entry_url": "https://mts-home-online.ru/",
       "status": "active",
@@ -2736,7 +2737,7 @@
       "target_city": "Самара",
       "target_city_ui_id": "36401",
       "flow_kind": "business_page",
-      "flow_adapter": "mts_home_online_ab",
+      "flow_adapter": "partner_link",
       "new_flow": {
         "version_marker": "site_version",
         "new_version": "wordpress_new",
@@ -2752,6 +2753,7 @@
       "source_page_url": "https://mts-home-online.ru/business",
       "entry_url": "https://mts-home-online.ru/business",
       "status": "active",
+      "partner_link": {"selector": "a[href*='business.mts.ru/internet-v-ofis-corp']"},
       "region": {
         "mode": "popup_selection",
         "business_url": "https://mts-home-online.ru/business",
@@ -2826,8 +2828,8 @@
         ]
       },
       "confirmation": {
-        "kind": "url",
-        "value": "https://mts-home-online.ru/tilda/form1/submitted"
+        "kind": "url_contains",
+        "value": "business.mts.ru/internet-v-ofis-corp"
       },
       "verification": "docs/evidence/mts-business-scope-20260916.md; production DOM, blocked multipart request, deployed response handler, confirmation page, successful single live run and user-confirmed correct CRM delivery",
       "crm_verification": {
@@ -5973,7 +5975,7 @@
       "source_page_url": "https://mts-home-gpon.ru/business",
       "entry_url": "https://mts-home-gpon.ru/business",
       "status": "active",
-      "partner_link": {"selector": "a[data-business-referral-connect]"},
+      "partner_link": {"selector": "a[href*='business.mts.ru/internet-v-ofis-corp']"},
       "confirmation": {"kind": "url_contains", "value": "business.mts.ru/internet-v-ofis-corp"},
       "source_refs": ["user-confirmed partner-link scope 2026-11-26"],
       "verification": "Read-only production DOM check confirmed partner redirect; no lead submitted."
@@ -5989,7 +5991,7 @@
       "source_page_url": "https://mts-home.online/business",
       "entry_url": "https://mts-home.online/business",
       "status": "active",
-      "partner_link": {"selector": "a[data-business-referral-connect]"},
+      "partner_link": {"selector": "a[href*='business.mts.ru/internet-v-ofis-corp']"},
       "confirmation": {"kind": "url_contains", "value": "business.mts.ru/internet-v-ofis-corp"},
       "source_refs": ["user-confirmed partner-link scope 2026-11-26"],
       "verification": "Read-only production DOM check confirmed partner redirect; no lead submitted."
@@ -6005,7 +6007,7 @@
       "source_page_url": "https://samara.mts-home.online/business",
       "entry_url": "https://samara.mts-home.online/business",
       "status": "active",
-      "partner_link": {"selector": "a[data-business-referral-connect]"},
+      "partner_link": {"selector": "a[href*='business.mts.ru/internet-v-ofis-corp']"},
       "confirmation": {"kind": "url_contains", "value": "business.mts.ru/internet-v-ofis-corp"},
       "source_refs": ["user-confirmed partner-link scope 2026-11-26"],
       "verification": "Read-only production DOM check confirmed partner redirect; no lead submitted."

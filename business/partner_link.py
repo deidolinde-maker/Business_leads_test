@@ -21,6 +21,16 @@ def _first_visible(page, selector):
     return None
 
 
+def _wait_for_visible(page, selector, timeout_ms: int = 10_000):
+    end = time.monotonic() + timeout_ms / 1000
+    while time.monotonic() < end:
+        candidate = _first_visible(page, selector)
+        if candidate is not None:
+            return candidate
+        page.wait_for_timeout(250)
+    return None
+
+
 def run_partner_link_case(browser, case, output: Path, budget: float = 75) -> dict:
     """Click the existing business CTA and record the actual redirect URL."""
     output.mkdir(parents=True, exist_ok=True)
@@ -38,13 +48,18 @@ def run_partner_link_case(browser, case, output: Path, budget: float = 75) -> di
         "status": "failed",
     }
     try:
-        response = page.goto(case["entry_url"], wait_until="domcontentloaded", timeout=15_000)
+        response = None
+        for attempt in range(2):
+            response = page.goto(case["entry_url"], wait_until="domcontentloaded", timeout=15_000)
+            if not response or response.status < 500:
+                break
+            page.wait_for_timeout(500)
         if response and response.status >= 400:
-            raise BusinessCheckError("navigation_failed")
+            raise BusinessCheckError(f"navigation_failed_http_{response.status}")
         trigger_selector = case.get("partner_link", {}).get("selector")
         if not trigger_selector:
             raise BusinessCheckError("partner_trigger_not_configured")
-        trigger = _first_visible(page, trigger_selector)
+        trigger = _wait_for_visible(page, trigger_selector)
         if trigger is None:
             raise BusinessCheckError("partner_trigger_not_visible")
         expect(trigger).to_be_enabled(timeout=min(10_000, int(budget * 1000)))
