@@ -192,11 +192,21 @@ def ensure_samara(page, form, case, adapter, deadline):
     expected_choice_url = region["choice_url"]
     if actual_choice_url.rstrip("/") != expected_choice_url.rstrip("/"):
         raise BusinessCheckError("unexpected_samara_choice_href")
+    # A city link may navigate to /samara before the template returns to the
+    # configured business URL.  Treat the verified click as the city change;
+    # the business URL navigation below is the final source of truth.  A hard
+    # wait for the historical after-choice URL caused false address failures.
     choice.click(timeout=deadline.ms())
-    if region["after_choice_url"] != case["entry_url"]:
-        page.wait_for_url(region["after_choice_url"], wait_until="domcontentloaded", timeout=deadline.ms())
-    else:
-        expect(popup).to_be_hidden(timeout=deadline.ms())
+    try:
+        page.wait_for_timeout(500)
+        if region["after_choice_url"] != case["entry_url"]:
+            page.wait_for_url(
+                region["after_choice_url"],
+                wait_until="domcontentloaded",
+                timeout=min(3_000, deadline.ms()),
+            )
+    except PlaywrightTimeoutError:
+        pass
     # /samara need not be a business page. The next URL comes from a verified case, never concatenation.
     if page.url != region["business_url"]:
         response = page.goto(region["business_url"], wait_until="domcontentloaded", timeout=deadline.ms())

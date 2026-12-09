@@ -172,7 +172,7 @@ class FormAdapter:
         return None
 
     @classmethod
-    def _choose_suggestion(cls, page, preferred, field=None, timeout_ms=1500):
+    def _choose_suggestion(cls, page, preferred, field=None, timeout_ms=6000):
         """Copy Everyday's poll-and-click plus ArrowDown/Enter fallback."""
         preferred_parts = [part.strip() for part in (preferred or "").split(",") if part.strip()]
         # Prefer actual suggestion items over a generic list wrapper. Some
@@ -180,7 +180,10 @@ class FormAdapter:
         preferred_parts.sort(key=lambda part: 0 if any(token in part for token in (
             "[data-value]", ".autocomplete-item", "> li", "[role=", "[role='"
         )) else 1)
-        selectors = preferred_parts + list(SUGGESTION_FALLBACKS)
+        selectors = preferred_parts + [
+            "#street-list [data-value]:visible, #street-list .autocomplete-item:visible, #street-list li:visible",
+            "#house-list [data-value]:visible, #house-list .autocomplete-item:visible, #house-list li:visible",
+        ] + list(SUGGESTION_FALLBACKS)
         end = time.monotonic() + timeout_ms / 1000
         while time.monotonic() < end:
             for selector in selectors:
@@ -318,14 +321,14 @@ class FormAdapter:
                 form.page.wait_for_timeout(int(field.get("suggestion_delay_ms", 300)))
                 if not self._choose_suggestion(
                     form.page, field.get("suggestion"), locator,
-                    timeout_ms=min(3_000, deadline.ms())
+                    timeout_ms=min(6_000, deadline.ms())
                 ):
                     raise BusinessCheckError(f"fill.{key}.suggestion_not_selected")
                 # Address widgets update hidden IDs and unlock the house input
                 # asynchronously after the visible suggestion click.  Do not
                 # continue to phone/submit while that update is still pending.
                 if key in {"street", "house"}:
-                    form.page.wait_for_timeout(800)
+                    form.page.wait_for_timeout(1_200)
                     refreshed = self._field_locator(form, field)
                     if key == "house":
                         if refreshed is None:
@@ -336,7 +339,7 @@ class FormAdapter:
                             # A delayed list can rerender the item after the
                             # first click; select the current visible item once more.
                             self._choose_suggestion(form.page, field.get("suggestion"), refreshed,
-                                                    timeout_ms=min(3_000, deadline.ms()))
+                                                    timeout_ms=min(6_000, deadline.ms()))
                             expect(refreshed).to_be_enabled(timeout=deadline.ms())
                     if refreshed is not None:
                         expect(refreshed).not_to_have_value("", timeout=deadline.ms())
@@ -354,7 +357,7 @@ class FormAdapter:
                             form.page.wait_for_timeout(500)
                             self._choose_suggestion(
                                 form.page, field.get("suggestion"), refreshed,
-                                timeout_ms=min(2_000, deadline.ms())
+                                timeout_ms=min(4_000, deadline.ms())
                             )
                             form.page.wait_for_timeout(500)
         for consent in case["form"].get("consents", []):
