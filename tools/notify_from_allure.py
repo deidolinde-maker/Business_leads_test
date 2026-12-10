@@ -25,6 +25,7 @@ STATE_URL = os.getenv("NOTIFY_STATE_URL", "").strip()
 NORMAL_ALERT_MAX_PER_SITE = 5
 MASS_ALERT_SITE_THRESHOLD = 5
 MAX_MESSAGE_LEN = 3600
+FAILURE_MENTION = "@Vlados_DudeQA_bot"
 
 try:
     # Avoid UnicodeEncodeError on Windows consoles with cp1251.
@@ -264,6 +265,9 @@ def build_summary(
     if ALERT_SUMMARY_ENABLED:
         has_any_category_output = True
         lines.extend([header, ""])
+        if failed_total > 0:
+            lines.append(FAILURE_MENTION)
+            lines.append("")
         if SITE_HINT:
             lines.append(f"Сайт (input): {SITE_HINT}")
             lines.append("")
