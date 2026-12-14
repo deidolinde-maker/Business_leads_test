@@ -57,8 +57,9 @@ def _has_local_marker(page) -> bool:
         return False
 
 
-def _detect_version(page, timeout_ms: int = 12_000) -> tuple[str, str]:
-    holder = _capture_version(page)
+def _detect_version(page, timeout_ms: int = 12_000, *, holder=None) -> tuple[str, str]:
+    if holder is None:
+        holder = _capture_version(page)
     end = time.monotonic() + timeout_ms / 1000
     while time.monotonic() < end:
         if str(holder.get("version", "")).lower() == NEXT_VERSION.lower():
@@ -73,7 +74,11 @@ def _detect_version(page, timeout_ms: int = 12_000) -> tuple[str, str]:
 def run_beeline_internet_case(browser, case: dict, data: dict, output: Path, budget: float, standard_runner):
     """Skip explicit Next and delegate WordPress to the stable runner."""
     output.mkdir(parents=True, exist_ok=True)
-    context = browser.new_context(viewport={"width": 1366, "height": 900})
+    context = browser.new_context(
+        viewport={"width": 1366, "height": 900},
+        record_video_dir=str(output / ".video"),
+        record_video_size={"width": 1366, "height": 900},
+    )
     page = context.new_page()
     result = {
         "case_id": case["case_id"],
@@ -83,17 +88,21 @@ def run_beeline_internet_case(browser, case: dict, data: dict, output: Path, bud
         "status": "failed",
     }
     try:
+        holder = _capture_version(page)
         response = page.goto(_with_debug_query(case["entry_url"]), wait_until="domcontentloaded", timeout=15_000)
         if response and response.status >= 400:
             raise BusinessCheckError("navigation_failed")
-        version, source = _detect_version(page, timeout_ms=min(12_000, int(budget * 1000)))
+        version, source = _detect_version(page, timeout_ms=min(12_000, int(budget * 1000)), holder=holder)
         result.update({"site_version": version, "version_source": source})
         if version.lower() == NEXT_VERSION.lower():
             result.update({"status": "skipped", "reason": "beeline_next_version_not_in_scope"})
             return result
+        result["status"] = "delegated"
+        # Preserve the exact A/B page that was inspected. A new context or
+        # navigation can assign Next after a WordPress detection.
+        return standard_runner(browser, case, data, output, budget, existing_page=page)
     except Exception as exc:
         raise BusinessCheckError(str(exc)) from None
     finally:
         (output / "version-check.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
         context.close()
-    return standard_runner(browser, case, data, output, budget)

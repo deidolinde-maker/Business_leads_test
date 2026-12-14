@@ -182,7 +182,8 @@ def _finish_video(page, context, output: Path, keep: bool) -> None:
         shutil.rmtree(output / ".video", ignore_errors=True)
 
 
-def _run_standard_case(browser, case: dict, data: dict, output: Path, budget: float = 75) -> dict:
+def _run_standard_case(browser, case: dict, data: dict, output: Path, budget: float = 75,
+                       *, existing_page=None) -> dict:
     validate_case(case)
     if case["status"] != "active":
         raise BusinessCheckError(f"{case['status']}:{case['reason']}")
@@ -193,12 +194,12 @@ def _run_standard_case(browser, case: dict, data: dict, output: Path, budget: fl
     adapter = FormAdapter()
     for stale in (output / "failure.png", output / "failure.webm"):
         stale.unlink(missing_ok=True)
-    context = browser.new_context(
+    context = existing_page.context if existing_page is not None else browser.new_context(
         viewport={"width": 1366, "height": 900},
         record_video_dir=str(output / ".video"),
         record_video_size={"width": 1366, "height": 900},
     )
-    page = context.new_page()
+    page = existing_page if existing_page is not None else context.new_page()
     form = None
     submission_started_at_utc = None
     confirmation_observed_at_utc = None
@@ -208,10 +209,12 @@ def _run_standard_case(browser, case: dict, data: dict, output: Path, budget: fl
     try:
         with deadline.phase("navigation"):
             deadline.mark("navigation.open_entry")
-            response = page.goto(case["entry_url"], wait_until="domcontentloaded", timeout=deadline.ms())
+            response = None if existing_page is not None else page.goto(
+                case["entry_url"], wait_until="domcontentloaded", timeout=deadline.ms())
             if response and response.status >= 400:
                 raise BusinessCheckError("navigation_failed")
-            expect(page).to_have_url(case.get("entry_final_url", case["entry_url"]), timeout=deadline.ms())
+            if existing_page is None:
+                expect(page).to_have_url(case.get("entry_final_url", case["entry_url"]), timeout=deadline.ms())
         with deadline.phase("form"):
             deadline.mark("form.open_target")
             form = adapter.open_form(page, case, deadline)

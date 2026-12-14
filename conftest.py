@@ -52,6 +52,8 @@ def browser():
         options = {}
         if os.getenv("BUSINESS_CHROMIUM_EXECUTABLE"):
             options["executable_path"] = os.environ["BUSINESS_CHROMIUM_EXECUTABLE"]
+        if os.getenv("BUSINESS_BROWSER_PROXY"):
+            options["proxy"] = {"server": os.environ["BUSINESS_BROWSER_PROXY"]}
         instance = playwright.chromium.launch(**options)
         yield instance
         instance.close()
