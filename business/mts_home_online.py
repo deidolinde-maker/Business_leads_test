@@ -305,7 +305,7 @@ def _run_new(browser, case, data, output: Path, budget: float, context, page):
     payload = {}
     try:
         url = _with_debug_query(case["entry_url"])
-        response = _goto_with_retry(
+        response = None if urlsplit(page.url).path == urlsplit(url).path else _goto_with_retry(
             page,
             url,
             timeout_ms=max(1_000, int((deadline - time.monotonic()) * 1000)),
@@ -446,7 +446,12 @@ def run_mts_home_online_case(browser, case, data, output: Path, budget: float, s
         if version == NEW_VERSION:
             new_variant = True
             return _run_new(browser, case, data, output, budget, context, page)
+        # Reuse the inspected assignment for the legacy branch too. Only
+        # navigate when the case actually targets a different page (/business).
+        if urlsplit(page.url).path != urlsplit(case["entry_url"]).path:
+            response = _goto_with_retry(page, _with_debug_query(case["entry_url"]))
+            if response and response.status >= 400:
+                raise BusinessCheckError(f"navigation_failed_http_{response.status}")
+        return standard_runner(browser, case, data, output, budget, existing_page=page)
     finally:
-        if not new_variant:
-            context.close()
-    return standard_runner(browser, case, data, output, budget)
+        context.close()

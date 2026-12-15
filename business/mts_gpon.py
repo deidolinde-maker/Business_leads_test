@@ -177,6 +177,7 @@ def _run_new_variant(
 ) -> dict:
     output.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + budget
+    reuse_page = page is not None
     if context is None:
         context = browser.new_context(
             viewport={"width": 1366, "height": 900},
@@ -203,7 +204,7 @@ def _run_new_variant(
     try:
         if (urlsplit(case["entry_url"]).hostname or "").lower() != NEW_HOST:
             raise BusinessCheckError("mts_gpon_variant_requires_root_host")
-        response = page.goto(case["entry_url"], wait_until="domcontentloaded", timeout=max(1_000, int((deadline - time.monotonic()) * 1000)))
+        response = None if reuse_page else page.goto(case["entry_url"], wait_until="domcontentloaded", timeout=max(1_000, int((deadline - time.monotonic()) * 1000)))
         if response and response.status >= 400:
             raise BusinessCheckError("navigation_failed")
         if not _wait_for_variant_marker(page):
@@ -332,10 +333,6 @@ def run_mts_gpon_case(browser, case: dict, data: dict, output: Path, budget: flo
             # Keep detection and form execution in the same browser context.
             # A fresh context can receive the opposite A/B assignment.
             return _run_new_variant(browser, case, data, output, budget, probe, page)
-    except Exception:
-        probe.close()
-        raise
+        return standard_runner(browser, case, data, output, budget, existing_page=page)
     finally:
-        if not new_variant:
-            probe.close()
-    return standard_runner(browser, case, data, output, budget)
+        probe.close()
