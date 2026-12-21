@@ -3,10 +3,30 @@
 import json
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect
 
 from business.errors import BusinessCheckError
+
+
+def _matches_partner_url(actual: str, expected: str) -> bool:
+    """Match the exact partner host/product, allowing one regional segment."""
+    if not expected:
+        return True
+    target = urlsplit(expected if "://" in expected else "https://" + expected)
+    observed = urlsplit(actual)
+    if observed.scheme not in {"http", "https"} or observed.netloc.lower() != target.netloc.lower():
+        return False
+    target_parts = target.path.strip("/").split("/")
+    parts = observed.path.strip("/").split("/")
+    return parts == target_parts or (
+        target.hostname == "business.mts.ru"
+        and target_parts == ["internet-v-ofis-corp"]
+        and len(parts) == 2
+        and bool(parts[0])
+        and parts[1:] == target_parts
+    )
 
 
 def _first_visible(page, selector):
@@ -86,7 +106,7 @@ def run_partner_link_case(browser, case, output: Path, budget: float = 75) -> di
             # href is the contract we need to record for this flow.
             href = trigger_href
             expected = (case.get("confirmation") or {}).get("value")
-            if not href or (expected and expected not in href):
+            if not href or not _matches_partner_url(href, expected):
                 raise BusinessCheckError("partner_redirect_not_observed")
             result["redirect_url"] = href
             result["confirmation_observed"] = {"kind": "href", "value": href}
@@ -94,7 +114,7 @@ def run_partner_link_case(browser, case, output: Path, budget: float = 75) -> di
             result["status"] = "passed"
             return result
         expected = (case.get("confirmation") or {}).get("value")
-        if expected and expected not in redirect_page.url:
+        if not _matches_partner_url(redirect_page.url, expected):
             raise BusinessCheckError(
                 f"unexpected_partner_redirect: expected '{expected}', got '{redirect_page.url}'"
             )
