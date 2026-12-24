@@ -43,12 +43,12 @@ def build_submission_lookup(
 
     phone = str(actual_value("Phone", "phone", fallback=data.get("phone", "")))
     is_business_page = case.get("flow_kind") == "business_page"
-    # MTS Home Online's new business form sends Street and House as separate
+    # Next business widgets send Street and House as separate
     # fields. Other business-page forms still use the historical full-address
     # contract and must keep the old lookup shape.
     preserve_business_address = (
         not is_business_page
-        or result.get("site_variant") == "mts_home_online_new"
+        or result.get("site_variant") in ("mts_home_online_new", "online_beeline_next")
     )
     confirmation = result.get("confirmation_observed") or {}
     submit_time = confirmation_observed_at_utc or submission_started_at_utc

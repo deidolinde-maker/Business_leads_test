@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect
 
+from business import online_beeline
 from business.adapters import FormAdapter
 from business.artifacts import build_submission_lookup, utc_now, write_submission_lookup
 from business.cases import validate_case
@@ -63,6 +64,10 @@ def _submit_and_confirm(page, form, case, deadline):
     confirmation = case["confirmation"]
     last_error = None
     adapter = FormAdapter()
+    if case.get("entry_url") in online_beeline.ENTRIES:
+        if case.get("site_variant") == "online_beeline_next":
+            return online_beeline.submit_services(page, form, deadline)
+        return online_beeline.submit_once(page, adapter.submit_locator(form, case), deadline)
     for attempt in range(2):
         # The RTK profit catcher is delayed and can appear after form filling.
         # Close it immediately before resolving/clicking the real submit button.
@@ -217,25 +222,44 @@ def _run_standard_case(browser, case: dict, data: dict, output: Path, budget: fl
                 expect(page).to_have_url(case.get("entry_final_url", case["entry_url"]), timeout=deadline.ms())
         with deadline.phase("form"):
             deadline.mark("form.open_target")
-            form = adapter.open_form(page, case, deadline)
+            case, variant = online_beeline.resolve(page, case, deadline)
+            if variant:
+                result["site_variant"] = variant
+            is_next = variant == "online_beeline_next"
+            wp_option = variant == "online_beeline_wp" and case["flow_kind"] == "business_option"
+            if wp_option:
+                case = online_beeline.wp_fields(case, data)
+            form = (online_beeline.open_next(page, case, deadline) if is_next
+                    else adapter.open_form(page, case, deadline))
         with deadline.phase("region"):
             deadline.mark("region.select_samara")
-            form = ensure_samara(page, form, case, adapter, deadline)
+            if is_next:
+                online_beeline.select_city(page, form, data["city"], deadline)
+            else:
+                form = ensure_samara(page, form, case, adapter, deadline)
         with deadline.phase("fill"):
             deadline.mark("fill.business_control")
-            set_business(form, case, deadline)
+            if not is_next:
+                set_business(form, case, deadline)
             deadline.mark("fill.fields")
             adapter.fill(form, case, data, deadline)
             deadline.mark("fill.final_business_check")
-            assert_business(form, case, deadline)
-            deadline.mark("fill.final_samara_check")
-            result["city_observed"] = assert_samara(
-                form,
-                case["region"],
-                deadline,
-                allow_unrendered=case["region"]["mode"] == "popup_selection",
-            )
-            submitted_payload = _submitted_form_payload(form)
+            if is_next:
+                result["city_observed"], submitted_payload = online_beeline.check_next(form, case, data, deadline)
+                form = online_beeline.prepare_services(page, form, data, deadline)
+                submitted_payload["services"] = ["Интернет в офис"]
+            else:
+                assert_business(form, case, deadline)
+                deadline.mark("fill.final_samara_check")
+                result["city_observed"] = assert_samara(
+                    form,
+                    case["region"],
+                    deadline,
+                    allow_unrendered=case["region"]["mode"] == "popup_selection",
+                )
+                submitted_payload = _submitted_form_payload(form)
+                if wp_option:
+                    result["house_selection"] = online_beeline.check_wp_address(submitted_payload, case, data)
             result["submitted_payload"] = submitted_payload
         with deadline.phase("submission"):
             submission_started_at_utc = utc_now()
