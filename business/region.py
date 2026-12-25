@@ -1,10 +1,36 @@
 import re
-from urllib.parse import urljoin
+from urllib.parse import parse_qsl, urljoin, urlsplit
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect
 
 from business.cases import CITY_NAME, CITY_UI_ID
 from business.errors import BusinessCheckError
+
+
+def same_business_page(current: str, target: str) -> bool:
+    """The MTS version probe must not reset an in-place city selection."""
+    if current == target:
+        return True
+    url = urlsplit(current)
+    if url.hostname != "mts-home-online.ru" or url._replace(query="") != urlsplit(target)._replace(query=""):
+        return False
+    return [(k, v) for k, v in parse_qsl(url.query, keep_blank_values=True)
+            if (k, v) != ("_ym_debug", "1")] == parse_qsl(urlsplit(target).query, keep_blank_values=True)
+
+
+def check_mts_option(payload, data):
+    # The selected suggestion may differ from the query for the house.
+    if str(payload.get("City")) != CITY_UI_ID or payload.get("CityName") not in (
+        CITY_NAME, "г " + CITY_NAME, "г. " + CITY_NAME
+    ):
+        raise BusinessCheckError("mts_region_mismatch")
+    street = str(payload.get("AddresStreet") or "").strip()
+    if street not in {data["street"], "ул " + data["street"], data["street"] + " ул"}:
+        raise BusinessCheckError("mts_street_mismatch")
+    if not str(payload.get("AddresHouse") or "").strip() or not all(
+        re.fullmatch(r"[1-9]\d*", str(payload.get(key))) for key in ("IStreet", "IHouse")
+    ):
+        raise BusinessCheckError("mts_address_incomplete")
 
 
 def assert_samara(form, region: dict, deadline, *, allow_unrendered=False):
@@ -22,10 +48,16 @@ def assert_samara(form, region: dict, deadline, *, allow_unrendered=False):
         # the city label (the Beeline Internet template does this).  The choice
         # href/id is the stronger observation in that flow; do not report a
         # false city failure only because the label is empty after navigation.
-        if indicator.count() != 1 or not indicator.is_visible():
+        if indicator.count() > 1:
+            raise BusinessCheckError("ambiguous_city_indicator")
+        if indicator.count() == 0 or not indicator.is_visible():
             return {"name": CITY_NAME, "ui_id": CITY_UI_ID, "source": "verified_choice"}
         rendered = indicator.inner_text(timeout=min(2_000, deadline.ms())) or ""
-        if not rendered.strip() or CITY_NAME not in rendered:
+        if rendered.strip() and CITY_NAME not in rendered:
+            raise BusinessCheckError("unexpected_city_indicator")
+        if not rendered.strip():
+            if indicator.get_attribute("data-item") not in (None, "", CITY_UI_ID):
+                raise BusinessCheckError("unexpected_samara_indicator_id")
             return {"name": CITY_NAME, "ui_id": CITY_UI_ID, "source": "verified_choice"}
     expect(indicator).to_have_count(1, timeout=deadline.ms())
     expect(indicator).to_be_visible(timeout=deadline.ms())
@@ -208,11 +240,12 @@ def ensure_samara(page, form, case, adapter, deadline):
     except PlaywrightTimeoutError:
         pass
     # /samara need not be a business page. The next URL comes from a verified case, never concatenation.
-    if page.url != region["business_url"]:
+    if not same_business_page(page.url, region["business_url"]):
         response = page.goto(region["business_url"], wait_until="domcontentloaded", timeout=deadline.ms())
         if response and response.status >= 400:
             raise BusinessCheckError("samara_business_navigation_failed")
-    expect(page).to_have_url(region["business_url"], timeout=deadline.ms())
+    if not same_business_page(page.url, region["business_url"]):
+        raise BusinessCheckError("unexpected_business_url")
     form = adapter.open_form(page, case, deadline)
     assert_samara(form, region, deadline, allow_unrendered=True)
     return form

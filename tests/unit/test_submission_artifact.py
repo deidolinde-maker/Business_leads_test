@@ -44,7 +44,10 @@ def test_submission_lookup_contains_db_search_keys():
     assert artifact["business"]["business_value"] == "В офис"
     assert artifact["form_key"].startswith("form")
     assert artifact["domain"] == "mts-home.online"
-    assert artifact["submit_time"] == "2026-10-05T07:00:04+00:00"
+    assert artifact["submit_time"] == "2026-10-05T07:00:00+00:00"
+    assert artifact["value_sources"]["submit_time"] == "start"
+    assert artifact["value_sources"]["phone"] == "fixture"
+    assert artifact["region"] is None
     assert artifact["url_after_submit"].endswith("/thanks")
     assert artifact["success"] is True
     assert artifact["order_type_id"] == 3

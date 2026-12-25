@@ -13,7 +13,8 @@ from business.cases import validate_case
 from business.controls import assert_business, set_business
 from business.deadline import Deadline
 from business.errors import BusinessCheckError
-from business.region import assert_samara, ensure_samara
+from business.region import assert_samara, check_mts_option, ensure_samara
+from business.evidence import LeadCapture
 
 
 SUCCESS_URL_MARKERS = ("/tilda/form1/submitted", "/thanks")
@@ -60,64 +61,33 @@ def _confirmation_result(page, confirmation: dict):
 
 
 def _submit_and_confirm(page, form, case, deadline):
-    """Submit like Everyday_test: re-resolve the button and retry once."""
+    """One click only. A timeout cannot establish that the POST did not leave."""
     confirmation = case["confirmation"]
-    last_error = None
     adapter = FormAdapter()
     if case.get("entry_url") in online_beeline.ENTRIES:
         if case.get("site_variant") == "online_beeline_next":
             return online_beeline.submit_services(page, form, deadline)
         return online_beeline.submit_once(page, adapter.submit_locator(form, case), deadline)
-    for attempt in range(2):
-        # The RTK profit catcher is delayed and can appear after form filling.
-        # Close it immediately before resolving/clicking the real submit button.
-        adapter._dismiss_profit_popup(page)
-        already_confirmed = _confirmation_result(page, confirmation)
-        if already_confirmed:
-            return already_confirmed
-        submit = adapter.submit_locator(form, case)
-        deadline.mark("submission.submit_control")
-        try:
-            if submit is None:
-                raise BusinessCheckError("submission_submit_control_not_found")
-            expect(submit).to_be_visible(timeout=deadline.ms())
-            expect(submit).to_be_enabled(timeout=deadline.ms())
-            submit.scroll_into_view_if_needed(timeout=deadline.ms())
-            deadline.mark("submission.click")
-            submit.click(force=True, timeout=deadline.ms())
-        except Exception as exc:
-            last_error = exc
-            already_confirmed = _confirmation_result(page, confirmation)
-            if already_confirmed:
-                return already_confirmed
-            # Страница может заменить кнопку во время проверки адреса.
-            submit = adapter.submit_locator(form, case)
-            if submit is None:
-                raise BusinessCheckError("submission_submit_control_not_found")
-            expect(submit).to_be_visible(timeout=deadline.ms())
-            expect(submit).to_be_enabled(timeout=deadline.ms())
-            submit.click(force=True, timeout=deadline.ms())
-
-        deadline.mark("submission.confirmation")
-        end = time.monotonic() + min(25.0, deadline.ms() / 1000)
-        while time.monotonic() < end:
-            if _success_url_matches(page.url, confirmation):
-                return {"kind": "url", "value": page.url}
-            if _success_locator_matches(page, confirmation):
-                return {"kind": "locator", "value": confirmation["value"]}
-            for opened in page.context.pages:
-                if _success_url_matches(opened.url, confirmation):
-                    return {"kind": "url", "value": opened.url}
-            page.wait_for_timeout(300)
-        if _success_url_matches(page.url, confirmation):
-            return {"kind": "url", "value": page.url}
-        if attempt == 0:
-            page.wait_for_timeout(min(800, deadline.ms()))
-
-    if confirmation.get("kind") == "locator":
-        expect(page.locator(confirmation["value"])).to_be_visible(timeout=deadline.ms())
-        return {"kind": "locator", "value": confirmation["value"]}
-    raise BusinessCheckError("submission_confirmation_not_observed") from last_error
+    adapter._dismiss_profit_popup(page)
+    submit = adapter.submit_locator(form, case)
+    if submit is None:
+        raise BusinessCheckError("submission_submit_control_not_found")
+    expect(submit).to_be_visible(timeout=deadline.ms())
+    expect(submit).to_be_enabled(timeout=deadline.ms())
+    submit.scroll_into_view_if_needed(timeout=deadline.ms())
+    if _confirmation_result(page, confirmation):
+        raise BusinessCheckError("confirmation_before_submit")
+    deadline.mark("submission.click")
+    submit.click(force=True, timeout=deadline.ms())
+    deadline.mark("submission.confirmation")
+    end = time.monotonic() + min(25.0, deadline.ms() / 1000)
+    while time.monotonic() < end:
+        for opened in page.context.pages:
+            observed = _confirmation_result(opened, confirmation)
+            if observed:
+                return observed
+        page.wait_for_timeout(300)
+    raise BusinessCheckError("submission_confirmation_not_observed")
 
 
 def _safe_url(url: str) -> str:
@@ -209,6 +179,7 @@ def _run_standard_case(browser, case: dict, data: dict, output: Path, budget: fl
     submission_started_at_utc = None
     confirmation_observed_at_utc = None
     submitted_payload = {}
+    capture = LeadCapture(page, case)
     result = {"case_id": case["case_id"], "environment": case["environment"],
               "region_mode": case["region"]["mode"], "target_city": "Самара", "status": "failed"}
     try:
@@ -260,9 +231,12 @@ def _run_standard_case(browser, case: dict, data: dict, output: Path, budget: fl
                 submitted_payload = _submitted_form_payload(form)
                 if wp_option:
                     result["house_selection"] = online_beeline.check_wp_address(submitted_payload, case, data)
+                if case.get("flow_adapter") == "mts_home_online_ab" and case["flow_kind"] == "business_option":
+                    check_mts_option(submitted_payload, data)
             result["submitted_payload"] = submitted_payload
         with deadline.phase("submission"):
             submission_started_at_utc = utc_now()
+            capture.start()
             result["submission_started_at_utc"] = submission_started_at_utc
             result["confirmation_observed"] = _submit_and_confirm(page, form, case, deadline)
             confirmation_observed_at_utc = utc_now()
@@ -283,6 +257,10 @@ def _run_standard_case(browser, case: dict, data: dict, output: Path, budget: fl
             pass
         raise BusinessCheckError(result["error"]) from None
     finally:
+        evidence = capture.finish(submitted_payload, result.get("site_variant"))
+        if result.get("site_variant") == "online_beeline_next":
+            evidence["ui"] = evidence.pop("form")
+        result["evidence"] = evidence
         result["phase_seconds"] = deadline.timings
         (output / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
         write_submission_lookup(

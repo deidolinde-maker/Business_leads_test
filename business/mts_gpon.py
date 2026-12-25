@@ -14,6 +14,7 @@ from playwright.sync_api import expect
 
 from business.artifacts import build_submission_lookup, utc_now, write_submission_lookup
 from business.errors import BusinessCheckError
+from business.evidence import LeadCapture
 from business.runner import _finish_video, _submitted_form_payload
 
 
@@ -189,6 +190,8 @@ def _run_new_variant(
     final_requests = []
     page.on("request", lambda request: final_requests.append(request)
             if "/api/orders" in request.url and request.method == "POST" else None)
+    capture = LeadCapture(page, case)
+    ui = {}
     started = None
     confirmed = None
     initial_payload = {}
@@ -234,7 +237,10 @@ def _run_new_variant(
         if not house.input_value(timeout=5_000).strip().startswith("1"):
             raise BusinessCheckError("mts_gpon_house_not_samara_address")
         initial_payload = _submitted_form_payload(form)
+        ui = {"street": street.input_value(), "house": house.input_value(), "phone": phone.input_value()}
+        ui["city"] = region.input_value()
         started = utc_now()
+        capture.start("address")
         form.get_by_test_id("mts-address-submit").click(timeout=5_000)
         page.wait_for_url("**/tilda/form1/submitted**", timeout=25_000)
         confirmed = utc_now()
@@ -269,6 +275,7 @@ def _run_new_variant(
         if final_submit.count() == 0:
             final_submit = page.get_by_test_id("mts-thanks-submit-button")
         expect(final_submit).to_be_visible(timeout=10_000)
+        capture.start()
         final_submit.click(timeout=10_000)
         expect(page.get_by_test_id("mts-thanks-title")).to_have_text("Заявка в работе!", timeout=20_000)
         if not final_requests:
@@ -284,6 +291,8 @@ def _run_new_variant(
         result["submitted_payload"] = {"initial": initial_payload, "final": final_payload}
         raise BusinessCheckError(result["error"]) from None
     finally:
+        result["evidence"] = capture.finish(initial_payload, result["site_variant"])
+        result["evidence"]["ui"] = ui
         result["submission_started_at_utc"] = started
         result["phase_seconds"] = {}
         (output / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -294,7 +303,7 @@ def _run_new_variant(
                 data,
                 result,
                 submission_started_at_utc=started,
-                confirmation_observed_at_utc=confirmed,
+                confirmation_observed_at_utc=result.get("confirmation_observed_at_utc") or confirmed,
                 submitted_payload={"initial": initial_payload, "final": final_payload},
             ),
         )

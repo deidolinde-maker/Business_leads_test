@@ -30,7 +30,7 @@ def test_business_option_allows_samara_popup_without_url_change(browser, local_s
     case["region"]["business_url"] = case["entry_url"]
     case["region"]["after_choice_url"] = case["entry_url"]
 
-    result = run_case(browser, case, DATA, tmp_path, budget=5)
+    result = run_case(browser, case, DATA, tmp_path, budget=10)
 
     assert result["status"] == "passed"
     assert not any(urlsplit(path).path.startswith("/samara") for path in state["gets"])

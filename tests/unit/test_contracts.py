@@ -116,7 +116,9 @@ def test_duplicate_cases_are_rejected(tmp_path):
 
 def test_live_scope_contains_only_active_ui_flows():
     selected = select_cases(load_cases(), "prod", active_only=True)
-    assert len(selected) == 12
+    assert len(selected) == 33
+    assert sum(c.get("flow_adapter") == "partner_link" for c in selected) == 4
+    assert sum(c["flow_kind"] == "business_option" for c in selected) == 20
     assert all(case["target_city"] == "Самара" for case in selected)
     assert all(case["confirmation"]["value"] for case in selected)
 
@@ -141,17 +143,14 @@ def test_representative_scope_is_explicit_and_active():
     assert all(case["status"] == "active" for case in selected)
 
 
-def test_mts_business_page_scope_is_single_confirmed_landing():
-    pages = [
-        case for case in load_cases()
-        if case["provider"] == "mts" and case["flow_kind"] == "business_page"
-    ]
-    included = [case for case in pages if case["status"] != "excluded"]
-    assert [case["source_page_url"] for case in included] == ["https://mts-home-online.ru/business"]
-    assert included[0]["confirmation"] == {
-        "kind": "url",
-        "value": "https://mts-home-online.ru/tilda/form1/submitted",
+def test_mts_business_pages_are_partner_links_only():
+    pages = [c for c in select_cases(load_cases(), "prod", provider="mts", active_only=True)
+             if c["flow_kind"] == "business_page"]
+    assert {c["entry_url"] for c in pages} == {
+        "https://mts-home-online.ru/business", "https://mts-home-gpon.ru/business",
+        "https://mts-home.online/business", "https://samara.mts-home.online/business",
     }
+    assert all(c.get("flow_adapter") == "partner_link" for c in pages)
 
 
 def test_beeline_option_uses_samara_popup_and_business_select():
@@ -176,7 +175,7 @@ def test_mts_option_uses_popup_relative_samara_locators():
         if case["case_id"] == "mts-business_option-5d75c21b6980"
     )
     assert case["region"]["popup"] == "#popup-select-city"
-    assert case["region"]["search"] == "input#city-input"
+    assert case["region"]["search"] == "input#city-input.popup-select-city__input"
     assert case["region"]["choice"] == "a.region_item.region_link[id='36401']"
     assert case["form"]["fields"][:2] == [
         {

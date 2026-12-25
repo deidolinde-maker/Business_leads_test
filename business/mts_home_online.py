@@ -16,6 +16,7 @@ from playwright.sync_api import expect
 from business.artifacts import build_submission_lookup, utc_now, write_submission_lookup
 from business.cases import CITY_NAME
 from business.errors import BusinessCheckError
+from business.evidence import LeadCapture
 from business.runner import _finish_video, _submitted_form_payload
 
 
@@ -218,12 +219,10 @@ def _select_samara(page, form, timeout_ms: int = 10_000):
         if (city.input_value(timeout=timeout_ms) or "").strip() != "Самара":
             city.click(timeout=timeout_ms)
             city.fill("Самара", timeout=timeout_ms)
-            option = _visible(
-                form,
-                "[data-city-list] button, [data-city-list] [role='option'], "
-                ".popup-select-region__item",
-            )
-            if option is None:
+            option = form.locator(
+                "[data-city-list] button, [data-city-list] [role='option'], .popup-select-region__item"
+            ).filter(has_text=re.compile(r"^\s*Самара\s*$")).first
+            if not option.count():
                 option = form.get_by_role("button", name="Самара", exact=True).first
             expect(option).to_be_visible(timeout=timeout_ms)
             option.click(timeout=timeout_ms)
@@ -247,8 +246,8 @@ def _select_samara(page, form, timeout_ms: int = 10_000):
     if search is None:
         raise BusinessCheckError("mts_home_online_city_search_not_found")
     search.fill("Самара", timeout=timeout_ms)
-    choice = _visible(page, ".popup-select-region__item")
-    if choice is None:
+    choice = page.locator(".popup-select-region__item").filter(has_text=re.compile(r"^\s*Самара\s*$")).first
+    if not choice.count():
         choice = page.get_by_role("option", name="Самара", exact=True).first
     expect(choice).to_be_visible(timeout=timeout_ms)
     choice.click(force=True, timeout=timeout_ms)
@@ -300,6 +299,8 @@ def _run_new(browser, case, data, output: Path, budget: float, context, page):
         "site_variant": "mts_home_online_new",
         "status": "failed",
     }
+    capture = LeadCapture(page, case)
+    ui = {}
     started = None
     confirmed = None
     payload = {}
@@ -332,8 +333,17 @@ def _run_new(browser, case, data, output: Path, budget: float, context, page):
             raise BusinessCheckError("mts_home_online_street_not_samara_address")
         if not house.input_value(timeout=5000).strip().startswith("1"):
             raise BusinessCheckError("mts_home_online_house_not_samara_address")
+        active_city = _visible(form, "[data-city-input]")
+        if active_city is not None:
+            _assert_city_state(form, active_city)
+        expect(form).to_have_attribute("data-active-segment", "business", timeout=5000)
         payload = _submitted_form_payload(form)
+        ui = {"street": street.input_value(), "house": house.input_value(), "phone": phone.input_value()}
+        ui["place"] = "Для бизнеса"
+        if active_city is not None:
+            ui["city"] = active_city.input_value()
         started = utc_now()
+        capture.start("address")
         submit = form.locator("[data-lead-submit]").first
         expect(submit).to_be_visible(timeout=10_000)
         submit.click(timeout=10_000)
@@ -379,6 +389,7 @@ def _run_new(browser, case, data, output: Path, budget: float, context, page):
                 raise BusinessCheckError("mts_home_online_service_checkbox_not_clickable")
             label.click(force=True, timeout=10_000)
         expect(selected).to_be_checked(timeout=5_000)
+        capture.start()
         services_form.locator("button.thanks__biz-submit").click(timeout=10_000)
         services_form.wait_for(state="hidden", timeout=20_000)
         expect(page.get_by_role("heading", name="Заявка в работе!", exact=True)).to_be_visible(timeout=20_000)
@@ -394,8 +405,6 @@ def _run_new(browser, case, data, output: Path, budget: float, context, page):
             "initial": payload,
             "address_request": initial_request,
             "final": _payload(requests[-1]) if requests else {},
-            "inn": str(data["inn"]),
-            "email": str(data["email"]),
             "services": [service_name],
         }
         result["status"] = "passed"
@@ -405,6 +414,8 @@ def _run_new(browser, case, data, output: Path, budget: float, context, page):
         result["submitted_payload"] = {"final": payload}
         raise BusinessCheckError(result["error"]) from None
     finally:
+        result["evidence"] = capture.finish(payload, result["site_variant"])
+        result["evidence"]["ui"] = ui
         result["submission_started_at_utc"] = started
         result["phase_seconds"] = {}
         (output / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -415,7 +426,7 @@ def _run_new(browser, case, data, output: Path, budget: float, context, page):
                 data,
                 result,
                 submission_started_at_utc=started,
-                confirmation_observed_at_utc=confirmed,
+                confirmation_observed_at_utc=result.get("confirmation_observed_at_utc") or confirmed,
                 submitted_payload=result.get("submitted_payload", {}),
             ),
         )

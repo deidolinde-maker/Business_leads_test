@@ -150,7 +150,9 @@ class FormAdapter:
                     # instead of separate street/house inputs, so prefer the
                     # configured address field before the generic street
                     # fallback.
-                    if cls._visible_locator(candidate, FORM_FIELD_FALLBACKS["phone"]) is None:
+                    phone = next((f for f in cfg.get("fields", []) if f.get("data_key") == "phone"),
+                                 {"data_key": "phone", "selector": FORM_FIELD_FALLBACKS["phone"]})
+                    if cls._field_locator(candidate, phone) is None:
                         continue
                     configured_address = next(
                         (

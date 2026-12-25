@@ -58,6 +58,7 @@ pipeline {
           echo "Business scope: flow=${flowKind ?: 'all'}, domain=${domain ?: 'all'}, provider=${provider ?: 'all'}"
           withEnv(["BIZ_ENV=prod", "BIZ_FLOW_KIND=${flowKind}", "BIZ_DOMAIN=${domain}",
                    "BIZ_PROVIDER=${provider}",
+                   "BIZ_HANDOFF_DIR=/var/lib/jenkins/shared/Business_leads_test/runs",
                    "BIZ_DATA_FILE=${params.DATA_FILE}", "BIZ_CASE_FILE=config/business_cases.json"]) {
             if (isUnix()) { sh '.venv/bin/python tools/ci_run.py' }
             else { bat '.venv\\Scripts\\python.exe tools/ci_run.py' }
@@ -90,19 +91,7 @@ pipeline {
           }
         } catch (err) { echo "Alert generation failed: ${err}" }
       }
-      sh '''
-        set +e
-        SHARED_BUSINESS_ARTIFACTS_DIR="/var/lib/jenkins/shared/Business_leads_test/artifacts"
-        if [ -d "artifacts" ]; then
-          rm -rf "${SHARED_BUSINESS_ARTIFACTS_DIR}"
-          mkdir -p "${SHARED_BUSINESS_ARTIFACTS_DIR}"
-          cp -R artifacts/. "${SHARED_BUSINESS_ARTIFACTS_DIR}/"
-          echo "Business artifacts copied to ${SHARED_BUSINESS_ARTIFACTS_DIR}"
-        else
-          echo "Business artifacts directory not found; shared copy skipped."
-        fi
-      '''
-      archiveArtifacts artifacts: 'artifacts/**,allure-results/**,telegram_message.txt,telegram_should_send.txt,notify_state.json', allowEmptyArchive: true
+      archiveArtifacts artifacts: 'artifacts/summary.json,artifacts/*/version-check.json,telegram_should_send.txt', allowEmptyArchive: true
       junit testResults: 'artifacts/results.xml', allowEmptyResults: true
       script {
         try {
