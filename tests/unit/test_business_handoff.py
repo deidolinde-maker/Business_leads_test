@@ -88,3 +88,15 @@ def test_manifest_checks_build_and_excludes_profile_defaults(tmp_path, monkeypat
     assert "fixture" not in json.dumps(build("91"))
     with pytest.raises(ValueError, match="lookup_mismatch"):
         build("92")
+
+
+def test_multipart_respects_explicit_charset_and_rejects_invalid_utf8():
+    request = Mock(headers={"content-type": "multipart/form-data; boundary=form"})
+    part = (b'--form\r\nContent-Disposition: form-data; name="CityName"\r\n'
+            b'Content-Type: text/plain; charset=windows-1251\r\n\r\n'
+            + "Самара".encode("cp1251") + b"\r\n--form--\r\n")
+    request.post_data_buffer = part
+    assert request_fields(request) == {"CityName": "Самара"}
+    request.post_data_buffer = part.replace(b"; charset=windows-1251", b"")
+    with pytest.raises(UnicodeDecodeError):
+        request_fields(request)

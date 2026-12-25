@@ -64,9 +64,9 @@ def _submit_and_confirm(page, form, case, deadline):
     """One click only. A timeout cannot establish that the POST did not leave."""
     confirmation = case["confirmation"]
     adapter = FormAdapter()
+    if case.get("site_variant") in online_beeline.NEXT_VARIANTS:
+        return online_beeline.submit_services(page, form, deadline, root=online_beeline.next_root(case))
     if case.get("entry_url") in online_beeline.ENTRIES:
-        if case.get("site_variant") == "online_beeline_next":
-            return online_beeline.submit_services(page, form, deadline)
         return online_beeline.submit_once(page, adapter.submit_locator(form, case), deadline)
     adapter._dismiss_profit_popup(page)
     submit = adapter.submit_locator(form, case)
@@ -196,7 +196,7 @@ def _run_standard_case(browser, case: dict, data: dict, output: Path, budget: fl
             case, variant = online_beeline.resolve(page, case, deadline)
             if variant:
                 result["site_variant"] = variant
-            is_next = variant == "online_beeline_next"
+            is_next = variant in online_beeline.NEXT_VARIANTS
             wp_option = variant == "online_beeline_wp" and case["flow_kind"] == "business_option"
             if wp_option:
                 case = online_beeline.wp_fields(case, data)
@@ -217,7 +217,8 @@ def _run_standard_case(browser, case: dict, data: dict, output: Path, budget: fl
             deadline.mark("fill.final_business_check")
             if is_next:
                 result["city_observed"], submitted_payload = online_beeline.check_next(form, case, data, deadline)
-                form = online_beeline.prepare_services(page, form, data, deadline)
+                form = online_beeline.prepare_services(
+                    page, form, data, deadline, root=online_beeline.next_root(case))
                 submitted_payload["services"] = ["Интернет в офис"]
             else:
                 assert_business(form, case, deadline)
@@ -258,7 +259,7 @@ def _run_standard_case(browser, case: dict, data: dict, output: Path, budget: fl
         raise BusinessCheckError(result["error"]) from None
     finally:
         evidence = capture.finish(submitted_payload, result.get("site_variant"))
-        if result.get("site_variant") == "online_beeline_next":
+        if result.get("site_variant") in online_beeline.NEXT_VARIANTS:
             evidence["ui"] = evidence.pop("form")
         result["evidence"] = evidence
         result["phase_seconds"] = deadline.timings

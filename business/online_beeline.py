@@ -1,4 +1,4 @@
-"""Business widgets served by the online-beeline.ru A/B test."""
+"""Business widgets served by online-beeline.ru and beeline-internet.online."""
 import json
 import re
 
@@ -8,14 +8,32 @@ from business.adapters import subscriber_digits
 from business.errors import BusinessCheckError
 
 ROOT = "https://online-beeline.ru/"
+INTERNET_ROOT = "https://beeline-internet.online/"
+NEXT_VARIANTS = {"online_beeline_next", "beeline_internet_next"}
 ENTRIES = {ROOT, ROOT + "business"}
 INLINE = 'main form:has(input[aria-label="Улица"]):has(input[aria-label="Дом"]):has(input[type=tel])'
 BUSINESS = re.compile(r"^для бизнеса$", re.I)
-THANKS = re.compile(r"^https://online-beeline\.ru/thanks/?(?:[?#].*)?$")
+
+
+def thanks(root):
+    path = "tilda/form1/submitted" if root == INTERNET_ROOT else "thanks"
+    return re.compile(r"^" + re.escape(root + path) + r"/?(?:[?#].*)?$")
+
+
+def next_root(case):
+    if case["entry_url"] in ENTRIES:
+        return ROOT
+    if case["entry_url"] == INTERNET_ROOT and case.get("site_variant") == "beeline_internet_next":
+        return INTERNET_ROOT
+    raise BusinessCheckError("unexpected_beeline_next_entry")
 
 
 def resolve(page, case, deadline):
     """Resolve within the existing session. Keep the configured WP case immutable."""
+    if case.get("site_variant") == "beeline_internet_next":
+        if case["entry_url"] != INTERNET_ROOT:
+            raise BusinessCheckError("unexpected_beeline_next_entry")
+        return next_profile(case, "beeline_internet_next")
     if case["entry_url"] not in ENTRIES:
         return case, None
     modern = page.locator(INLINE).filter(visible=True).first
@@ -27,6 +45,10 @@ def resolve(page, case, deadline):
     if wp.is_visible():
         return case, "online_beeline_wp"
 
+    return next_profile(case, "online_beeline_next")
+
+
+def next_profile(case, variant):
     # Business mode on Next accepts free text, with separate street and house.
     profile = {
         "selector": INLINE,
@@ -41,7 +63,7 @@ def resolve(page, case, deadline):
             for label, key in (("Улица", "street"), ("Дом", "house"), ("Мобильный телефон", "phone"))
         ],
     }
-    return dict(case, form=profile, site_variant="online_beeline_next"), "online_beeline_next"
+    return dict(case, form=profile, site_variant=variant), variant
 
 
 def wp_fields(case, data):
@@ -92,15 +114,22 @@ def select_city(page, form, city, deadline):
     if control.inner_text(timeout=deadline.ms()).strip() != city:
         control.click(timeout=deadline.ms())
         dialog = page.get_by_role("dialog", name="Выбор региона", exact=True)
-        dialog.get_by_label("Поиск города", exact=True).fill(city, timeout=deadline.ms())
-        dialog.get_by_text(city, exact=True).click(timeout=deadline.ms())
+        expect(dialog).to_be_visible(timeout=deadline.ms())
+        # Prefer the exact preloaded city over a new autocomplete request.
+        choice = dialog.get_by_text(city, exact=True)
+        if not choice.is_visible():
+            dialog.get_by_label("Поиск города", exact=True).fill(city, timeout=deadline.ms())
+        choice.click(timeout=deadline.ms())
         expect(dialog).to_be_hidden(timeout=deadline.ms())
     expect(control).to_have_text(city, timeout=deadline.ms())
 
 
 def check_next(form, case, data, deadline):
-    expect(form.page).to_have_url(case["entry_url"], timeout=deadline.ms())
-    expect(form.locator('button[aria-pressed=true]')).to_have_text(BUSINESS, timeout=deadline.ms())
+    entry = case["entry_url"]
+    if entry == INTERNET_ROOT:
+        entry = re.compile("^" + re.escape(entry) + r"(?:\?_ym_debug=1)?$")
+    expect(form.page).to_have_url(entry, timeout=deadline.ms())
+    expect(form.locator('button[aria-pressed=true]')).to_have_accessible_name(BUSINESS, timeout=deadline.ms())
     city = form.get_by_role("button", name="Город", exact=True)
     expect(city).to_have_text(data["city"], timeout=deadline.ms())
     payload = {"city": city.inner_text().strip(), "Place": "Для бизнеса"}
@@ -113,13 +142,13 @@ def check_next(form, case, data, deadline):
     return {"name": payload["city"], "source": "form_city_button"}, payload
 
 
-def prepare_services(page, form, data, deadline):
-    """Next keeps the first two business steps client-side, even on /thanks."""
+def prepare_services(page, form, data, deadline, *, root=ROOT):
+    """Next keeps the first two business steps client-side, even on the confirmation URL."""
     if not data.get("inn") or not data.get("email"):
         raise BusinessCheckError("missing_business_details")
     deadline.mark("fill.open_business_details")
     form.locator("button[type=submit]").click(timeout=deadline.ms())
-    expect(page).to_have_url(THANKS, timeout=deadline.ms())
+    expect(page).to_have_url(thanks(root), timeout=deadline.ms())
     details = page.locator('main form:has(input[aria-label="ИНН"])')
     primary = details.locator('input[type=tel]').first
     expect(primary).to_be_visible(timeout=deadline.ms())
@@ -141,11 +170,11 @@ def prepare_services(page, form, data, deadline):
     return services
 
 
-def submit_services(page, form, deadline):
-    # The URL already says /thanks before the only order POST.
+def submit_services(page, form, deadline, *, root=ROOT):
+    # The confirmation URL is already open before the only order POST.
     deadline.mark("submission.business_order")
     with page.expect_response(
-        lambda r: r.request.method == "POST" and r.url == ROOT + "api/orders",
+        lambda r: r.request.method == "POST" and r.url == root + "api/orders",
         timeout=deadline.ms(25_000),
     ) as order:
         form.locator("button[type=submit]").click(timeout=deadline.ms())
@@ -155,7 +184,7 @@ def submit_services(page, form, deadline):
     expect(form).to_be_hidden(timeout=deadline.ms())
     expect(page.get_by_role("heading", name=re.compile(r"^заявка в работе!$", re.I))).to_be_visible(
         timeout=deadline.ms())
-    expect(page).to_have_url(THANKS, timeout=deadline.ms())
+    expect(page).to_have_url(thanks(root), timeout=deadline.ms())
     return {"kind": "url", "value": page.url, "order_http": order.value.status}
 
 
@@ -166,5 +195,5 @@ def submit_once(page, submit, deadline):
     expect(submit).to_be_enabled(timeout=deadline.ms())
     submit.click(timeout=deadline.ms())
     deadline.mark("submission.thanks")
-    expect(page).to_have_url(THANKS, timeout=deadline.ms(25_000))
+    expect(page).to_have_url(thanks(ROOT), timeout=deadline.ms(25_000))
     return {"kind": "url", "value": page.url}

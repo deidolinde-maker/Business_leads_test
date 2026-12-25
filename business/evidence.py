@@ -15,8 +15,15 @@ def request_fields(request):
         msg = BytesParser(policy=default).parsebytes(
             b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + raw
         )
-        return {part.get_param("name", header="content-disposition"): part.get_content()
-                for part in msg.iter_parts() if not part.get_filename()}
+        # Browser FormData omits charset. email.get_content() then uses US-ASCII
+        # with replacement, destroying Cyrillic before the verifier sees it.
+        result = {}
+        for part in msg.iter_parts():
+            name = part.get_param("name", header="content-disposition")
+            if name and part.get_filename() is None and not part.is_multipart():
+                raw_value = part.get_payload(decode=True)
+                result[name] = raw_value.decode(part.get_content_charset() or "utf-8")
+        return result
     if "urlencoded" in content_type:
         return dict(parse_qsl(raw.decode(), keep_blank_values=True))
     data = json.loads(raw)

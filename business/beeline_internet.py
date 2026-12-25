@@ -2,8 +2,8 @@
 
 The landing currently exposes no stable experiment id.  The debug console
 marker and the ``landing-yandex-events:v1`` local-storage key are the only
-available signals for the Next branch.  Explicit Next pages are skipped;
-WordPress pages continue through the existing business-flow runner.
+available signals for the Next branch. Keep both variants in the inspected
+browser session.
 """
 
 import json
@@ -72,7 +72,7 @@ def _detect_version(page, timeout_ms: int = 12_000, *, holder=None) -> tuple[str
 
 
 def run_beeline_internet_case(browser, case: dict, data: dict, output: Path, budget: float, standard_runner):
-    """Skip explicit Next and delegate WordPress to the stable runner."""
+    """Dispatch both variants without repeating the A/B assignment."""
     output.mkdir(parents=True, exist_ok=True)
     context = browser.new_context(
         viewport={"width": 1366, "height": 900},
@@ -95,8 +95,7 @@ def run_beeline_internet_case(browser, case: dict, data: dict, output: Path, bud
         version, source = _detect_version(page, timeout_ms=min(12_000, int(budget * 1000)), holder=holder)
         result.update({"site_version": version, "version_source": source})
         if version.lower() == NEXT_VERSION.lower():
-            result.update({"status": "skipped", "reason": "beeline_next_version_not_in_scope"})
-            return result
+            case = dict(case, site_variant="beeline_internet_next")
         result["status"] = "delegated"
         # Preserve the exact A/B page that was inspected. A new context or
         # navigation can assign Next after a WordPress detection.
